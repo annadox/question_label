@@ -1,0 +1,10 @@
+__pycache__/
+*.py[cod]
+.venv/
+.streamlit/secrets.toml
+.env
+bundle/
+responses/
+*.log
+!tests/
+!tests/*.py
