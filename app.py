@@ -19,8 +19,8 @@ from labeling import (
     parse_responses, digest,
 )
 from remote_data import (
-    chart_image, fetch_bytes, import_progress, index_remote_dataset, match_source,
-    parse_manifest, response_bytes,
+    DEFAULT_DATASET, chart_image, fetch_bytes, import_progress, index_remote_dataset,
+    load_generation_dataset, match_source, parse_manifest, response_bytes,
 )
 
 
@@ -38,8 +38,10 @@ def cached_manifest(url: str) -> list[dict]:
     return parse_manifest(fetch_bytes(url, 1024 * 1024), url)
 
 
-@st.cache_data(show_spinner="Loading questions…", ttl=300, max_entries=3)
+@st.cache_data(show_spinner="Loading questions from the dataset server. The first load may take a minute…", max_entries=3)
 def cached_dataset(spec: dict) -> dict:
+    if spec.get("metadata_format") == "generation-jsonl":
+        return load_generation_dataset(spec)
     return index_remote_dataset(spec, fetch_bytes(spec["metadata_url"]))
 
 
@@ -134,18 +136,14 @@ def main() -> None:
             st.rerun()
         st.warning("Download your responses before closing or refreshing this page. To resume, upload that download. This deployment does not automatically store labels permanently.")
 
-    if not manifest_url:
-        st.info("Dataset not configured yet. Set REMOTE_MANIFEST_URL in Streamlit app settings → Secrets, or as an environment variable. See README.md.")
-        st.code('REMOTE_MANIFEST_URL = "https://file.biolab.si/YOUR-FOLDER/manifest.json"', language="toml")
-        recovery_downloads()
-        return
     try:
-        specs = cached_manifest(manifest_url)
+        specs = cached_manifest(manifest_url) if manifest_url else [DEFAULT_DATASET.copy()]
     except (OSError, ValueError, TypeError) as error:
         st.error(f"Could not load the dataset manifest: {error}")
         recovery_downloads()
         return
-    spec = st.sidebar.selectbox("Dataset", specs, index=None, placeholder="Select a dataset", format_func=lambda value: value["name"])
+    spec = st.sidebar.selectbox("Dataset", specs, index=0 if len(specs) == 1 else None,
+                                placeholder="Select a dataset", format_func=lambda value: value["name"])
     if spec is None or not annotator:
         st.info("Select a dataset and enter your annotator ID to begin.")
         recovery_downloads()

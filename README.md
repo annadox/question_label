@@ -4,14 +4,28 @@ This folder is a complete repository. Copy its contents, including `.streamlit`
 and `.gitignore`, into a new GitHub repository. It has no imports from the parent
 project and needs no local dataset on the Streamlit host.
 
-The app reads a compact static dataset from `file.biolab.si`, fetching chart
-images on demand. The server folder does not need to be known now: configure
-one `REMOTE_MANIFEST_URL` after uploading the dataset. All bundle paths are
-relative, so the entire bundle can move without rebuilding it or changing
-question IDs. The existing dataset viewer's manifest is a different format;
-use the exporter below for this app.
+The app defaults to the published dataset at
+<https://file.biolab.si/llm-chart-generation/main_dataset2_subset/>. It streams
+`metadata.jsonl`, keeps only the question snapshots and review context in memory,
+and fetches selected chart images on demand. No manifest, export, or Streamlit
+Secrets setting is required for this dataset. Relabel files and your own progress
+are still uploaded manually; no annotations are read from the dataset server.
 
-## 1. Prepare the dataset once
+The default dataset uses ID `main_dataset2_subset`, version `v1`, configured in
+`remote_data.py`. Enter your annotator ID to begin. The first load downloads the
+generation metadata (about 218 MB), then caches approximately 2.9 MB of compact
+review data. Large LLM traces are discarded one record at a time. Later questions
+reuse that compact cache. Use **Refresh remote dataset** to reload after a server
+update; freeze the dataset and bump its version when the review evidence changes.
+
+An optional `REMOTE_MANIFEST_URL` setting overrides the default with a custom
+manifest. Relative bundle paths let a compact bundle move without changing
+question IDs. The existing dataset viewer's manifest has a different format;
+use the optional exporter below for a custom compact bundle.
+
+## 1. Optional: prepare a compact bundle for a different dataset
+
+Skip this section for the already published `main_dataset2_subset` directory.
 
 Run this on a computer/server with the original generation dataset and Python
 3.12. The original metadata and image files are read only. Only the new output
@@ -62,7 +76,12 @@ absolute filesystem path or URL.
 For multiple datasets, export each separately, upload their dataset
 subdirectories next to each other, and combine their `datasets` entries into
 one `manifest.json`. Dataset IDs must be unique. Metadata should stay compact:
-the app limits a metadata response to 64 MiB and a chart image to 32 MiB.
+the app limits a compact metadata response to 64 MiB and a chart image to 32 MiB.
+Generation JSONL uses streaming limits of 512 MiB total and 64 MiB per record.
+For a custom manifest pointing at original generation metadata, add
+`"metadata_format": "generation-jsonl"` to its dataset entry. Its `metadata`
+value can be an absolute URL to `metadata.jsonl`. The selected iteration wins;
+if no iteration is selected, the highest `_itN` iteration is used.
 
 ## 2. Deploy on Streamlit Community Cloud
 
@@ -71,7 +90,8 @@ the app limits a metadata response to 64 MiB and a chart image to 32 MiB.
    `prepare_bundle.py`, `requirements.txt`, `LICENSE`, and `.streamlit/`.
 2. Open [Streamlit Community Cloud](https://share.streamlit.io/) and connect GitHub.
 3. Choose **Create app**, the repository/branch, and main file path **`app.py`**.
-4. In **Advanced settings**, choose **Python 3.12** and paste into **Secrets**:
+4. In **Advanced settings**, choose **Python 3.12**. Leave **Secrets** empty to
+   use the default published dataset. Only for a custom manifest, set:
 
    ```toml
    REMOTE_MANIFEST_URL = "https://file.biolab.si/YOUR-FOLDER/manifest.json"
@@ -79,12 +99,12 @@ the app limits a metadata response to 64 MiB and a chart image to 32 MiB.
 
 5. Deploy and send the resulting `https://<your-app>.streamlit.app` link to your professor.
 
-You can deploy before the server location is decided: leave the setting empty
-and the app will show a setup message. Later set the real URL under app
-settings → Secrets, then reload. To move the bundle later, change only that
-URL. The app also accepts the same setting as an environment variable; a
-Streamlit Secret takes precedence. Use **Refresh remote dataset** after
-updating server files; otherwise public dataset caches refresh after five minutes.
+The app works immediately with the default published dataset. To use a custom
+manifest later, set its URL under app settings → Secrets, then reload. To move
+a custom bundle, change only that URL. The same setting is accepted as an
+environment variable; a Streamlit Secret takes precedence. Manifest caches
+refresh after five minutes; question data stays cached until the configuration
+changes, **Refresh remote dataset** is clicked, or the app restarts.
 
 Use Streamlit's sharing settings to restrict access if needed. Annotator IDs
 identify labeling passes; they are not passwords or access controls. The
@@ -177,8 +197,9 @@ python -m venv .venv
 # Linux/macOS: use .venv/bin/python instead.
 ```
 
-Copy `.streamlit/secrets.toml.example` to `.streamlit/secrets.toml` and set the
-real manifest URL. Never commit the actual secrets file.
+No settings are needed to run against the default hosted dataset. For a custom
+manifest, copy `.streamlit/secrets.toml.example` to `.streamlit/secrets.toml` and
+set its URL. Never commit the actual secrets file.
 
 ```bash
 python -m unittest discover -s tests -v

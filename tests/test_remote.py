@@ -18,7 +18,7 @@ from labeling import derive_human_labels, parse_responses
 from prepare_bundle import prepare_bundle
 from remote_data import (
     chart_image, fetch_bytes, import_progress, index_remote_dataset, match_source,
-    parse_manifest, response_bytes,
+    load_generation_dataset, parse_manifest, response_bytes, select_remote_image,
 )
 
 
@@ -81,6 +81,49 @@ class RemoteTests(unittest.TestCase):
         pixels = chart_image((self.output / "sample" / image["path"]).read_bytes(), image["sha256"])
         self.assertEqual(pixels.getpixel((0, 0)), (0, 0, 255))
         self.assertEqual((self.source / "metadata.jsonl").read_text().count("generation_trace"), 1)
+
+    def test_generation_loader_streams_original_metadata_and_discards_traces(self):
+        from unittest.mock import patch
+        from io import BytesIO
+        raw = (self.source / "metadata.jsonl").read_bytes()
+        spec = {**self.dataset, "metadata_format": "generation-jsonl"}
+        spec.pop("metadata_sha256")
+        with patch("remote_data.urlopen", return_value=BytesIO(raw)):
+            loaded = load_generation_dataset(spec)
+        self.assertEqual(loaded["metadata_sha256"], hashlib.sha256(raw).hexdigest())
+        self.assertEqual(loaded["records"][0]["graph"]["questions"], self.record["graph"]["questions"])
+        self.assertNotIn("generation_trace", loaded["records"][0])
+        self.assertNotIn("trace", loaded["records"][0]["graph"])
+        self.assertNotIn("huge_trace", loaded["records"][0]["dataset"])
+        self.assertTrue(loaded["entries"][0]["image_url"].endswith("/images/chart_it1.png"))
+        self.assertEqual(loaded["source_bytes"], len(raw))
+        self.assertEqual(len(match_source(loaded, [progress_row(self.dataset)])), 1)
+
+    def test_generation_loader_chooses_selected_or_latest_image(self):
+        record = copy.deepcopy(self.record)
+        self.assertEqual(select_remote_image(record)["path"], "images/chart_it1.png")
+        del record["images"][0]["selected"]
+        self.assertEqual(select_remote_image(record)["path"], "images/chart_it2.png")
+
+    def test_generation_loader_rejects_missing_images_and_bad_metadata(self):
+        from unittest.mock import patch
+        from io import BytesIO
+        spec = {key: value for key, value in self.dataset.items() if key != "metadata_sha256"}
+        record = {**self.record, "images": []}
+        for raw in (b'not json\n', json.dumps(record).encode()):
+            with self.subTest(raw=raw[:20]), patch("remote_data.urlopen", return_value=BytesIO(raw)):
+                with self.assertRaisesRegex(ValueError, "line 1"):
+                    load_generation_dataset(spec)
+
+    def test_generation_loader_validates_raw_checksum_and_releases_response(self):
+        from unittest.mock import patch
+        from io import BytesIO
+        raw = (self.source / "metadata.jsonl").read_bytes()
+        response = BytesIO(raw)
+        with patch("remote_data.urlopen", return_value=response):
+            with self.assertRaisesRegex(ValueError, "checksum"):
+                load_generation_dataset(self.dataset)
+        self.assertTrue(response.closed)
 
     def test_bundle_works_over_http_end_to_end(self):
         handler = partial(QuietHandler, directory=str(self.output))

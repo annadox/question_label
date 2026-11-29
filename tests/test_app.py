@@ -50,11 +50,21 @@ class AppTests(unittest.TestCase):
         self.assertFalse(app.exception)
         return app
 
-    def test_no_configuration_shows_setup_without_network(self):
+    def test_no_configuration_selects_published_dataset_without_fetching_until_annotator_entered(self):
         with patch.dict(os.environ, {"REMOTE_MANIFEST_URL": ""}):
             app = AppTest.from_file(str(APP)).run()
         self.assertFalse(app.exception)
-        self.assertTrue(any("Dataset not configured" in message.value for message in app.info))
+        self.assertEqual(widget(app.selectbox, "Dataset").value["id"], "main_dataset2_subset")
+        self.assertFalse(any("Dataset not configured" in message.value for message in app.info))
+
+    def test_default_dataset_loads_through_streaming_loader(self):
+        with patch.dict(os.environ, {"REMOTE_MANIFEST_URL": ""}), \
+                patch("remote_data.load_generation_dataset", return_value=self.dataset) as streamed:
+            app = AppTest.from_file(str(APP), default_timeout=30).run()
+            app.text_input[0].set_value("prof").run()
+        self.assertFalse(app.exception)
+        streamed.assert_called_once()
+        self.assertFalse(widget(app.button, "All okay").disabled)
 
     def test_normal_label_save_and_independent_sessions(self):
         app = self.start()

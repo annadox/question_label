@@ -12,6 +12,75 @@ from PIL import Image
 from labeling import digest, stratum_name, validity_flags
 
 FORMAT = "question-label/v1"
+DEFAULT_DATASET = {
+    "id": "main_dataset2_subset", "name": "main_dataset2_subset", "version": "v1",
+    "metadata_url": "https://file.biolab.si/llm-chart-generation/main_dataset2_subset/metadata.jsonl",
+    "metadata_format": "generation-jsonl",
+}
+
+
+def select_remote_image(record: dict) -> dict:
+    """Use the selected iteration, otherwise the latest _itN image, as in the local app."""
+    images = [image for image in record.get("images", [])
+              if isinstance(image, dict) and isinstance(image.get("path"), str) and image["path"]]
+    if not images:
+        raise ValueError("Chart has no image path")
+
+    def iteration(image):
+        try:
+            filename = urlsplit(image["path"]).path.rsplit("/", 1)[-1]
+            return int(filename.rsplit(".", 1)[0].rsplit("_it", 1)[1])
+        except (ValueError, IndexError):
+            return -1
+
+    return next((image for image in images if image.get("selected")), max(images, key=iteration))
+
+
+def load_generation_dataset(spec: dict) -> dict:
+    """Stream large generation JSONL; discard traces before caching compact review data."""
+    request = Request(web_url(spec["metadata_url"]), headers={"User-Agent": "question-label-streamlit/1.0"})
+    original_hash = hashlib.sha256()
+    total_bytes, number = 0, 0
+    compact = BytesIO()
+    with urlopen(request, timeout=60) as response:
+        while True:
+            raw = response.readline(64 * 1024 * 1024 + 1)
+            if not raw:
+                break
+            number += 1
+            total_bytes += len(raw)
+            if len(raw) > 64 * 1024 * 1024 or total_bytes > 512 * 1024 * 1024:
+                raise ValueError("Generation metadata exceeds the streaming limit. Use prepare_bundle.py to publish a compact bundle.")
+            original_hash.update(raw)
+            if not raw.strip():
+                continue
+            try:
+                record = json.loads(raw)
+                graph = record.get("graph") or {}
+                questions = graph.get("questions") or []
+                if not questions:
+                    continue
+                graph_id = next((record.get(key) for key in ("id", "graph_id", "chart_id", "prefix_id")
+                                 if record.get(key) is not None), None)
+                image = select_remote_image(record)
+                review_record = {
+                    "id": graph_id, "prefix_id": record.get("prefix_id"), "accepted": record.get("accepted"),
+                    "dataset": {key: value for key, value in (record.get("dataset") or {}).items()
+                                if key in {"id", "name", "description", "sanitized_description"}},
+                    "graph": {key: value for key, value in graph.items()
+                              if key in {"type", "title", "description", "short_description", "code", "questions"}},
+                    "images": [{key: image[key] for key in ("path", "selected", "sha256", "original_path") if key in image}],
+                    "source": {"line": number, "record_sha256": hashlib.sha256(raw).hexdigest()},
+                }
+                compact.write((json.dumps(review_record, ensure_ascii=False, allow_nan=False) + "\n").encode("utf-8"))
+            except (ValueError, KeyError, TypeError, AttributeError) as error:
+                raise ValueError(f"Invalid generation metadata at line {number}: {error}") from error
+    checksum = original_hash.hexdigest()
+    if spec.get("metadata_sha256") and checksum != spec["metadata_sha256"]:
+        raise ValueError("Dataset checksum mismatch. Restore the original metadata on the server.")
+    result = index_remote_dataset({key: value for key, value in spec.items() if key != "metadata_sha256"}, compact.getvalue())
+    return {**result, "metadata_sha256": checksum, "source_bytes": total_bytes,
+            "compact_bytes": compact.tell()}
 
 
 def web_url(base: str, path: str = "") -> str:
