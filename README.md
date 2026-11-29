@@ -17,6 +17,8 @@ generation metadata (about 218 MB), then caches approximately 2.9 MB of compact
 review data. Large LLM traces are discarded one record at a time. Later questions
 reuse that compact cache. Use **Refresh remote dataset** to reload after a server
 update; freeze the dataset and bump its version when the review evidence changes.
+Images are decoded and checked on the app server before display, then displayed
+from their original static URLs to avoid Streamlit Cloud's generated-media route.
 
 An optional `REMOTE_MANIFEST_URL` setting overrides the default with a custom
 manifest. Relative bundle paths let a compact bundle move without changing

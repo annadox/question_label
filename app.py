@@ -243,7 +243,7 @@ def main() -> None:
     image = record["images"][0]
     image_url = entry["image_url"]
     try:
-        displayed_image = cached_chart_image(image_url, image.get("sha256"))
+        cached_chart_image(image_url, image.get("sha256"))
     except (OSError, ValueError, SyntaxError, Image.DecompressionBombError) as error:
         st.error(f"Cannot load the chart for graph {entry['graph_id']}: {error}")
         st.caption("Retry after the server image is restored. Skipping is disabled during relabeling." if relabeling
@@ -260,10 +260,10 @@ def main() -> None:
 
     chart_col, question_col = st.columns([3, 2], gap="large")
     with chart_col:
-        st.image(displayed_image, width="stretch")
+        st.image(image_url, width="stretch")
         st.caption(f"Graph {entry['graph_id']} · {urlsplit(image_url).path.rsplit('/', 1)[-1]}")
         with st.expander("Open chart at original resolution"):
-            st.image(displayed_image, width="content")
+            st.image(image_url, width="content")
     with question_col:
         st.subheader("Question")
         st.write(question["question"])
