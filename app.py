@@ -13,6 +13,8 @@ from uuid import uuid4
 import streamlit as st
 from PIL import Image
 
+import browser_store
+
 from labeling import (
     REVIEW_CHOICES, REVIEW_QUESTIONS, derive_human_labels,
     annotation_statistics, flag_label, next_question_position, random_queue, validity_flags,
@@ -83,6 +85,64 @@ def answered_tab_style(choices: dict) -> str:
     if not selectors:
         return "<style></style>"
     return f"<style>{selectors} {{ color: #15803d; background-color: #dcfce7; padding: 0 0.4rem; border-radius: 0.25rem; }}</style>"
+
+
+def sync_browser_store(stream_key: str, dataset: dict, entries: list[dict], annotator: str,
+                       source_sha256: str | None) -> None:
+    """Mirror this stream's saved responses into browser storage; restore them once per session."""
+    streams = st.session_state["response_streams"]
+    state = st.session_state.setdefault("browser_store", {}).setdefault(stream_key, {
+        "acked": set(), "restored": False, "restored_count": 0, "restore_error": None,
+        "forget": None, "confirm_forget": False, "error": None,
+    })
+    if state["error"]:
+        st.warning(f"Responses are not being kept in this browser ({state['error']}). Download them to keep them.")
+        return
+    pending = [row for row in streams[stream_key] if row["question_key"] not in state["acked"]]
+    event = browser_store.sync(stream_key, pending, restore=not state["restored"], forget=state["forget"])
+    if isinstance(event, dict) and event.get("stream") == stream_key:
+        if event.get("error"):
+            state["error"] = event["error"]
+            st.rerun()
+        if state["forget"] and event.get("forgotten") == state["forget"]:
+            state["forget"] = None
+            st.toast("The responses stored in this browser were forgotten.")
+        state["acked"].update(event.get("stored") or [])
+        restored = event.get("restored")
+        if isinstance(restored, list) and not state["restored"]:
+            state["restored"] = True
+            known = {row["question_key"] for row in streams[stream_key]}
+            try:
+                merged = import_progress(dataset, restored, annotator, source_sha256,
+                                         {entry["question_key"] for entry in entries}, streams[stream_key])
+            except (ValueError, TypeError, KeyError) as error:
+                state["restore_error"] = str(error)
+            else:
+                state["acked"].update(row["question_key"] for row in restored)  # Only rows that are in storage.
+                state["restored_count"] = sum(row["question_key"] not in known for row in merged)
+                if state["restored_count"]:
+                    # Replace the list only with a rerun: main() still holds the old list in this run.
+                    streams[stream_key] = merged
+                    st.session_state.pop("context", None)
+                    st.rerun()
+    if state["restored_count"]:
+        st.caption(f"Restored {state['restored_count']} responses saved in this browser.")
+    if state["restore_error"]:
+        st.warning(f"Responses stored in this browser could not be restored: {state['restore_error']}")
+    if state["confirm_forget"]:
+        st.warning("Delete the copy of your responses stored in this browser for this annotator and dataset? "
+                   "Responses already in this session stay until you reload; download them first if you need them.")
+        confirm, cancel = st.columns(2)
+        if confirm.button("Forget", type="primary", key=f"forget_confirm:{stream_key}"):
+            state.update(confirm_forget=False, forget=str(uuid4()),
+                         acked={row["question_key"] for row in streams[stream_key]})
+            st.rerun()
+        if cancel.button("Cancel", key=f"forget_cancel:{stream_key}"):
+            state["confirm_forget"] = False
+            st.rerun()
+    elif st.button("Forget responses stored in this browser", key=f"forget:{stream_key}"):
+        state["confirm_forget"] = True
+        st.rerun()
 
 
 def advance_question(run: dict, *, target: int | None = None, action: str = "next") -> None:
@@ -156,7 +216,7 @@ def main() -> None:
             cached_chart_image.clear()
             st.session_state.pop("context", None)
             st.rerun()
-        st.warning("Download your responses before closing or refreshing this page. To resume, upload that download. This deployment does not automatically store labels permanently.")
+        st.warning("Saved responses are also kept in this browser and restored when you return with the same annotator ID and dataset. That copy stays in this browser only, so download your responses regularly as a backup.")
 
     try:
         specs = cached_manifest(manifest_url) if manifest_url else [DEFAULT_DATASET.copy()]
@@ -216,6 +276,7 @@ def main() -> None:
             st.download_button("Download responses (JSONL)", response_bytes(responses),
                                file_name=f"{spec['id']}-{'relabels' if relabeling else 'labels'}-{stream_key[:8]}.jsonl",
                                mime="application/x-ndjson", on_click="ignore")
+        sync_browser_store(stream_key, dataset, entries, annotator, source_sha256)
         st.caption(f"Dataset version: {spec['version']}")
 
     completed = {row["question_key"] for row in responses}

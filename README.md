@@ -89,7 +89,7 @@ if no iteration is selected, the highest `_itN` iteration is used.
 
 1. Copy this entire folder's **contents** to the root of a new GitHub repository
    and push it. The root must contain `app.py`, `labeling.py`, `remote_data.py`,
-   `prepare_bundle.py`, `requirements.txt`, `LICENSE`, and `.streamlit/`.
+   `browser_store.py`, `prepare_bundle.py`, `requirements.txt`, `LICENSE`, and `.streamlit/`.
 2. Open [Streamlit Community Cloud](https://share.streamlit.io/) and connect GitHub.
 3. Choose **Create app**, the repository/branch, and main file path **`app.py`**.
 4. In **Advanced settings**, choose **Python 3.12**. Leave **Secrets** empty to
@@ -110,8 +110,9 @@ changes, **Refresh remote dataset** is clicked, or the app restarts.
 
 Use Streamlit's sharing settings to restrict access if needed. Annotator IDs
 identify labeling passes; they are not passwords or access controls. The
-download/progress state is private to each browser session; no labels are
-stored in a shared cache or fetched from the dataset server.
+download/progress state is private to each browser session and its browser-side
+copy (see below); no labels are stored in a shared cache or fetched from the
+dataset server.
 
 Official instructions:
 [deployment](https://docs.streamlit.io/deploy/streamlit-community-cloud/deploy-your-app/deploy),
@@ -124,19 +125,33 @@ Official instructions:
 3. Answer the seven review questions; use the help icons for detailed criteria.
 4. Optionally reveal model judgments using **Display validity**. Their influence
    is audited separately through pre-reveal and final choices.
-5. Click **Save and next**. This adds the response to the current session.
-6. Frequently click **Download responses (JSONL)**, especially before leaving,
-   refreshing the browser, or changing devices. Keep the latest download.
+5. Click **Save and next**. This adds the response to the current session and
+   to a copy kept in this browser.
+6. Regularly click **Download responses (JSONL)**, especially before changing
+   browsers or devices. Keep the latest download.
 
-**This version requires no database and does not automatically save labels
-permanently.** Responses live in Streamlit session memory until downloaded.
-Browser reloads, lost sessions, server restarts, and redeployments may discard
-undownloaded work. Streamlit Community Cloud does not guarantee persistent
-local files, so the app does not pretend that a local JSONL file is durable.
+**This version requires no database.** Responses live in Streamlit session
+memory, and each saved response (and imported progress) is also copied into the
+browser's IndexedDB storage. When you open the app again in the same browser
+with the same annotator ID, dataset, and mode (and, for relabeling, the same
+source file), the stored responses are restored automatically after a page
+reload, lost session, server restart, or redeployment. The sidebar shows how
+many were restored.
+
+That copy belongs to one browser profile and one address: another browser,
+device, private window, port (`localhost:8501` vs `localhost:8510`) or app URL
+does not see it, and clearing the site's data deletes it. Choices and notes on
+the current, unsaved question are not stored. The download remains the only
+copy you can move or archive. **Forget responses stored in this browser** deletes
+the stored copy for the current annotator and dataset after confirmation;
+responses already in the session stay until the page is reloaded. Streamlit
+Community Cloud does not guarantee persistent server-side files, so the app does
+not keep a server-side JSONL file.
 See [Streamlit's storage note](https://docs.streamlit.io/develop/concepts/connections/connecting-to-data).
 
-To resume, enter the same annotator ID, dataset, and mode, upload your last
-download under **Upload your previous progress**, and click **Import progress**.
+To resume elsewhere, or if the browser copy is gone, enter the same annotator
+ID, dataset, and mode, upload your last download under **Upload your previous
+progress**, and click **Import progress**.
 Saved questions are skipped. Imports are checked before merging; wrong
 annotators, dataset versions, relabel sources, changed questions, and conflicting
 responses are rejected without changing current progress. Unsaved choices and

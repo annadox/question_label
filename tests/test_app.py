@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import copy
 import os
 import sys
 import tempfile
@@ -23,7 +24,7 @@ def widget(elements, label):
     return next(element for element in elements if element.label == label)
 
 
-class AppTests(unittest.TestCase):
+class AppHarness(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
@@ -51,6 +52,8 @@ class AppTests(unittest.TestCase):
         self.assertFalse(app.exception)
         return app
 
+
+class AppTests(AppHarness):
     def test_no_configuration_selects_published_dataset_without_fetching_until_annotator_entered(self):
         with patch.dict(os.environ, {"REMOTE_MANIFEST_URL": ""}):
             app = AppTest.from_file(str(APP)).run()
@@ -207,6 +210,105 @@ class AppTests(unittest.TestCase):
         self.assertTrue(any("Server unavailable" in message.value for message in app.error))
         self.assertEqual(len(app.get("download_button")), 1)
         self.assertEqual(app.get("download_button")[0].label, "Download saved responses")
+
+
+class FakeBrowserStore:
+    """Stands in for the IndexedDB component; answers a request in the same run."""
+
+    def __init__(self, error=None):
+        self.rows, self.error, self.calls = {}, error, []
+
+    def sync(self, stream, put, restore, forget):
+        self.calls.append({"put": len(put), "restore": restore, "forget": forget})
+        if not (put or restore or forget):
+            return None
+        if self.error:
+            return {"stream": stream, "stored": [], "restored": None, "forgotten": None, "error": self.error}
+        if forget:
+            self.rows = {key: row for key, row in self.rows.items() if key[0] != stream}
+        for row in put:
+            self.rows[(stream, row["question_key"])] = copy.deepcopy(row)
+        return {"stream": stream, "stored": [row["question_key"] for row in put],
+                "restored": [copy.deepcopy(row) for key, row in self.rows.items() if key[0] == stream] if restore else None,
+                "forgotten": forget, "error": None}
+
+    def stored(self):
+        return list(self.rows.values())
+
+
+class BrowserStoreTests(AppHarness):
+    def setUp(self):
+        super().setUp()
+        self.browser = FakeBrowserStore()
+        store = patch("browser_store.sync", side_effect=lambda *args, **kwargs: self.browser.sync(*args, **kwargs))
+        store.start()
+        self.addCleanup(store.stop)
+
+    def label_one(self, app):
+        widget(app.button, "All okay").click().run()
+        widget(app.button, "Save and next").click().run()
+        self.assertFalse(app.exception)
+
+    def session_rows(self, app):
+        return next(iter(app.session_state["response_streams"].values()))
+
+    def test_saved_response_is_stored_and_restored_in_a_fresh_session(self):
+        first = self.start()
+        self.label_one(first)
+        self.assertEqual([row["question_key"] for row in self.browser.stored()],
+                         [row["question_key"] for row in self.session_rows(first)])
+
+        second = self.start()  # A reload or server restart: new session, same browser.
+        self.assertFalse(second.exception)
+        self.assertEqual(self.session_rows(second), self.session_rows(first))
+        self.assertTrue(any("Restored 1 responses" in caption.value for caption in second.caption))
+        self.assertEqual(widget(second.metric, "Labeled in this dataset").value, "1 / 2")
+        saved = self.session_rows(first)[0]["question_key"]
+        run = second.session_state["run"]
+        self.assertNotEqual(run["queue"][run["position"]]["question_key"], saved)  # Restored question is skipped.
+
+    def test_restored_rows_are_not_sent_back_and_new_saves_are_stored(self):
+        self.label_one(self.start())
+        second = self.start()
+        self.assertEqual(self.browser.calls[-1]["put"], 0)
+        self.label_one(second)
+        self.assertEqual(len(self.browser.stored()), 2)
+
+    def test_forget_needs_confirmation_and_keeps_this_session(self):
+        app = self.start()
+        self.label_one(app)
+        widget(app.button, "Forget responses stored in this browser").click().run()
+        self.assertEqual(len(self.browser.stored()), 1)  # Asking does not delete.
+        widget(app.button, "Cancel").click().run()
+        self.assertEqual(len(self.browser.stored()), 1)
+        widget(app.button, "Forget responses stored in this browser").click().run()
+        widget(app.button, "Forget").click().run()
+        self.assertFalse(app.exception)
+        self.assertEqual(self.browser.stored(), [])
+        self.assertEqual(len(self.session_rows(app)), 1)  # Session copy stays and is not re-stored.
+        app.run()
+        self.assertEqual(self.browser.stored(), [])
+        self.assertEqual(self.session_rows(self.start()), [])  # A reload no longer restores them.
+
+    def test_storage_error_warns_and_stops_requests(self):
+        self.browser.error = "QuotaExceededError"
+        app = self.start()
+        self.assertFalse(app.exception)
+        self.assertTrue(any("QuotaExceededError" in message.value for message in app.warning))
+        calls = len(self.browser.calls)
+        self.label_one(app)
+        self.assertEqual(len(self.browser.calls), calls)
+        self.assertEqual(len(self.session_rows(app)), 1)  # Labeling still works.
+
+    def test_invalid_stored_rows_are_reported_not_merged(self):
+        app = self.start()
+        self.label_one(app)
+        for row in self.browser.rows.values():
+            row["annotator_id"] = "someone-else"
+        second = self.start()
+        self.assertFalse(second.exception)
+        self.assertEqual(self.session_rows(second), [])
+        self.assertTrue(any("could not be restored" in message.value for message in second.warning))
 
 
 if __name__ == "__main__":
