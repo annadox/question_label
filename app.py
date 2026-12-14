@@ -320,15 +320,15 @@ def main() -> None:
             st.markdown(
                 "Answer each question literally. **Yes** to question 1 (answer leakage) or 7 (required outside knowledge) fails that visual check. **No** to question 3 (readability) or 4 (chart necessity) also fails visual validity. **No** to question 5 (answer correctness) or 6 (values in the question) fails data validity.\n\n"
                 "Any definite failure makes its flag **false**, even if another check is Partly or Unsure. Otherwise, any **Partly** yields `partly`, then any **Unsure** yields `null`; all passing checks yield **true**. Rate question 2 from **1** (does not support the task) to **5** (fully supports it); it is saved separately and does not affect flags.\n\n"
-                "If the question contains no factual values to check, answer **Yes** to question 6. Judge the answer and explanation together in question 5. Use **Unsure** when evidence is insufficient. Hover over each question's help icon for detailed guidance and examples."
+                "If the question contains no factual values to check, answer **Not applicable** to question 6; it passes like **Yes**. Judge the answer and explanation together in question 5. Use **Unsure** when evidence is insufficient. Hover over each question's help icon for detailed guidance and examples."
             )
         widget_key = f"{run['session_id']}:{entry['question_key']}"
         if st.button(
             "All okay", key=f"{widget_key}:all_okay",
-            help="Set all seven answers to passing values, including a chart design rating of 5. You can edit them before saving with Save and next.",
+            help="Set all seven answers to passing values: a chart design rating of 5 and Not applicable for question 6 (no values in the question). You can edit them before saving with Save and next.",
         ):
             for item in REVIEW_QUESTIONS:
-                st.session_state[f"{widget_key}:{item['key']}"] = item.get("passing_choice", 5)
+                st.session_state[f"{widget_key}:{item['key']}"] = item.get("all_okay_choice", item.get("passing_choice", 5))
         choices = {}
         tab_labels = [f"Q{number}" for number in range(1, len(REVIEW_QUESTIONS) + 1)]
         # Tracked tab state (on_change="rerun") lets the answer callback select the next tab.
@@ -337,7 +337,7 @@ def main() -> None:
         for index, (tab, item) in enumerate(zip(review_tabs, REVIEW_QUESTIONS)):
             with tab:
                 choices[item["key"]] = st.radio(
-                    item["label"], REVIEW_CHOICES if "passing_choice" in item else [1, 2, 3, 4, 5],
+                    item["label"], item.get("choices", REVIEW_CHOICES) if "passing_choice" in item else [1, 2, 3, 4, 5],
                     index=None, horizontal=True, key=f"{widget_key}:{item['key']}", help=item["help"],
                     on_change=open_next_unanswered_tab, args=(widget_key, index, tab_labels),
                 )
@@ -379,7 +379,7 @@ def main() -> None:
         st.caption("Choices stay editable. Save and next saves. Hover over a model judgment for its reason.")
         if next_action.button("Save and next", type="primary", disabled=not ready):
             response = {
-                "schema_version": 6, "annotation_id": str(uuid4()),
+                "schema_version": 7, "annotation_id": str(uuid4()),
                 "question_key": entry["question_key"], "annotator_id": annotator,
                 "session_id": run["session_id"], "presented_at": run["presented_at"],
                 "submitted_at": now(), "duration_seconds": round(time.monotonic() - run["started"], 3),

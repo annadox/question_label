@@ -177,15 +177,19 @@ available for work already completed in the current browser session.
 The original seven criteria and their aggregation are retained. Visual validity
 combines Q1, Q3, Q4, Q7; data validity combines Q5, Q6. Any definite failure wins;
 otherwise Partly wins over Unsure, then all passing criteria yield true. Q2 is
-a separate 1–5 chart-design rating. **All okay** fills the passing choices and
-sets Q2 to 5; review and adjust them before saving.
+a separate 1–5 chart-design rating. Q6 also offers **Not applicable** for
+questions that contain no values to verify; it passes like Yes, so flags are
+unchanged. **All okay** fills the passing choices, sets Q2 to 5 and Q6 to Not
+applicable; review and adjust them before saving.
 
-JSONL output uses schema version 6 and contains portable question identity,
+JSONL output uses schema version 7 and contains portable question identity,
 dataset ID/version, complete question snapshot, human choices and derived
 flags, model flags/reasons, notes, timestamps, sampling provenance, image URL,
 source checksums, and before/after model-reveal choices. Relabel output adds
 the source filename, hash, original question key, annotation ID, and annotator ID.
 Statistics describe the current assignment and your saved/imported responses.
+Schema 7 added Q6 Not applicable. In schema 6 and earlier, Q6 Yes also covered
+questions without values, so those rows cannot tell the two cases apart.
 
 ## Local development and checks
 

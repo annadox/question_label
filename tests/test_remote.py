@@ -252,6 +252,18 @@ class RemoteTests(unittest.TestCase):
         choices.update(answer_readable="Unsure", external_knowledge_required="Partly", answer_in_question="Yes")
         self.assertIs(derive_human_labels(choices)["visual_valid"], False)
 
+    def test_not_applicable_value_check_passes_like_yes_and_only_where_offered(self):
+        from labeling import NOT_APPLICABLE, REVIEW_QUESTIONS
+        choices = {item["key"]: item.get("passing_choice", 1) for item in REVIEW_QUESTIONS}
+        for answer_correct, expected in (("Yes", True), ("No", False), ("Partly", "partly"), ("Unsure", None)):
+            with_yes = derive_human_labels({**choices, "answer_correct": answer_correct})
+            with_na = derive_human_labels({**choices, "answer_correct": answer_correct,
+                                           "question_value_correct": NOT_APPLICABLE})
+            self.assertEqual(with_na, with_yes)
+            self.assertEqual(with_na["data_valid"], expected)
+        with self.assertRaises(ValueError):
+            derive_human_labels({**choices, "answer_correct": NOT_APPLICABLE})
+
 
 if __name__ == "__main__":
     unittest.main()

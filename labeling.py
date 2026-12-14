@@ -12,6 +12,7 @@ from PIL import Image
 
 
 REVIEW_CHOICES = ["Yes", "No", "Unsure", "Partly"]
+NOT_APPLICABLE = "Not applicable"
 
 
 REVIEW_QUESTIONS = (
@@ -94,15 +95,19 @@ REVIEW_QUESTIONS = (
         "key": "question_value_correct",
         "label": "6. If a value is provided in the question, is that value correct?",
         "passing_choice": "Yes",
+        # Not applicable passes like Yes, so flags match the earlier "answer Yes" rule.
+        "choices": [*REVIEW_CHOICES, NOT_APPLICABLE],
+        "all_okay_choice": NOT_APPLICABLE,
         "help": (
             "Check every value asserted as a chart or dataset fact in the question itself, including "
             "counts, percentages, comparisons, units, and scale factors. Distinguish a factual claim "
             "('group A has 20 observations') from a hypothetical rule or comparison threshold "
             "('which groups exceed 20?'); the latter need not be an observed chart value. Allow stated "
-            "approximations supported by the chart. Choose Yes if all asserted values are correct, or "
-            "if the question contains no factual values to verify. Choose No for incorrect values, "
-            "Partly for a mixture of correct and incorrect values, or Unsure if the available evidence "
-            "cannot verify them. Correct values may still leak the answer; assess that separately in question 1."
+            "approximations supported by the chart. Choose Yes if all asserted values are correct. "
+            "Choose Not applicable if the question contains no factual values to verify. Choose No for "
+            "incorrect values, Partly for a mixture of correct and incorrect values, or Unsure if the "
+            "available evidence cannot verify them. Correct values may still leak the answer; assess that "
+            "separately in question 1."
         ),
     },
     {
@@ -129,8 +134,9 @@ REVIEW_QUESTIONS = (
 def derive_human_labels(choices: dict) -> dict:
     """Aggregate criterion validity; a definite failure wins over uncertainty.
 
-    Keep Partly and Unsure distinct as in earlier two-check reviews. The design
-    rating is deliberately independent of both flags.
+    Keep Partly and Unsure distinct as in earlier two-check reviews. Not applicable,
+    where a question offers it, passes. The design rating is deliberately
+    independent of both flags.
     """
     def combine(keys: tuple[str, ...]):
         results = []
@@ -144,6 +150,8 @@ def derive_human_labels(choices: dict) -> dict:
                 results.append("partly")
             elif choice in ("Yes", "No"):
                 results.append(choice == item["passing_choice"])
+            elif choice == NOT_APPLICABLE and choice in item.get("choices", ()):
+                results.append(True)
             else:
                 raise ValueError(f"Unknown review choice: {choice!r}")
         if False in results:
