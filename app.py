@@ -355,8 +355,7 @@ def main() -> None:
         unanswered = [f"Q{number}" for number, choice in enumerate(choices.values(), start=1) if choice is None]
         st.caption(f"Answered {len(choices) - len(unanswered)} of {len(choices)}" +
                    (f" · Remaining: {', '.join(unanswered)}" if unanswered else " · All questions answered"))
-        with st.expander("Notes (optional)"):
-            notes = st.text_area("Notes", key=f"{widget_key}:notes", label_visibility="collapsed")
+        notes = st.text_area("Notes (optional)", key=f"{widget_key}:notes")
         ready = all(choice is not None for choice in choices.values())
         human_labels = derive_human_labels(choices)
         st.markdown("**Validity flags**")
