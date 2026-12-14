@@ -129,6 +129,15 @@ class AppTests(unittest.TestCase):
             state["w:review_tab"] = "Q5"
             self.assertEqual(answer(5), "Q5")  # Editing a complete review does not move the view.
 
+    def test_answered_tab_style_targets_only_answered_tabs(self):
+        import app as app_module
+
+        style = app_module.answered_tab_style({"a": "No", "b": None, "c": 5})
+        self.assertIn(':nth-of-type(1)', style)
+        self.assertIn(':nth-of-type(3)', style)
+        self.assertNotIn(':nth-of-type(2)', style)
+        self.assertEqual(app_module.answered_tab_style({"a": None}), "<style></style>")
+
     def test_relabel_upload_hides_original_choices_and_resumes_own_progress(self):
         original = progress_row(self.dataset, 1, annotator="original")
         original["notes"] = "SECRET ORIGINAL NOTES"

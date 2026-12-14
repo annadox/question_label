@@ -76,6 +76,15 @@ def open_next_unanswered_tab(widget_key: str, answered: int, tab_labels: list[st
             return
 
 
+def answered_tab_style(choices: dict) -> str:
+    """CSS that marks answered review tabs green; labels stay Q1..Q7 because tab state is keyed by label."""
+    selectors = ", ".join(f'.st-key-review_tabs [role="tab"]:nth-of-type({index})'
+                          for index, choice in enumerate(choices.values(), start=1) if choice is not None)
+    if not selectors:
+        return "<style></style>"
+    return f"<style>{selectors} {{ color: #15803d; background-color: #dcfce7; padding: 0 0.4rem; border-radius: 0.25rem; }}</style>"
+
+
 def advance_question(run: dict, *, target: int | None = None, action: str = "next") -> None:
     """Advance without dropping intervening questions when staying on a chart."""
     if run.get("relabeling") and action != "next":
@@ -333,7 +342,8 @@ def main() -> None:
         tab_labels = [f"Q{number}" for number in range(1, len(REVIEW_QUESTIONS) + 1)]
         # Tracked tab state (on_change="rerun") lets the answer callback select the next tab.
         # Every tab's content still runs, so all seven radios keep their values.
-        review_tabs = st.tabs(tab_labels, key=f"{widget_key}:review_tab", on_change="rerun")
+        with st.container(key="review_tabs"):
+            review_tabs = st.tabs(tab_labels, key=f"{widget_key}:review_tab", on_change="rerun")
         for index, (tab, item) in enumerate(zip(review_tabs, REVIEW_QUESTIONS)):
             with tab:
                 choices[item["key"]] = st.radio(
@@ -341,6 +351,7 @@ def main() -> None:
                     index=None, horizontal=True, key=f"{widget_key}:{item['key']}", help=item["help"],
                     on_change=open_next_unanswered_tab, args=(widget_key, index, tab_labels),
                 )
+        st.html(answered_tab_style(choices))
         unanswered = [f"Q{number}" for number, choice in enumerate(choices.values(), start=1) if choice is None]
         st.caption(f"Answered {len(choices) - len(unanswered)} of {len(choices)}" +
                    (f" · Remaining: {', '.join(unanswered)}" if unanswered else " · All questions answered"))
