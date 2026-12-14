@@ -12,6 +12,7 @@ import streamlit as st
 from streamlit.testing.v1 import AppTest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from labeling import REVIEW_QUESTIONS
 from remote_data import response_bytes
 from test_remote import fixture, progress_row
 
@@ -83,6 +84,47 @@ class AppTests(unittest.TestCase):
         self.assertEqual(len(app.get("download_button")), 1)
         second = self.start()
         self.assertEqual(next(iter(second.session_state["response_streams"].values())), [])
+
+    def test_answering_a_review_question_selects_the_next_tab(self):
+        # AppTest does not send the selected tab back on later reruns (tabs are blocks, not widgets),
+        # so this covers only the wiring from a radio answer to the tab state; the rule is tested below.
+        app = self.start()
+
+        def tab_key():
+            run = app.session_state["run"]
+            return f"{run['session_id']}:{run['queue'][run['position']]['question_key']}:review_tab"
+
+        first_question = tab_key()
+        widget(app.radio, REVIEW_QUESTIONS[0]["label"]).set_value("No").run()
+        self.assertFalse(app.exception)
+        self.assertEqual(app.session_state[tab_key()], "Q2")
+        widget(app.button, "All okay").click().run()
+        widget(app.button, "Save and next").click().run()
+        self.assertFalse(app.exception)
+        self.assertNotEqual(tab_key(), first_question)
+        self.assertEqual(app.session_state[tab_key()], "Q1")  # A new question opens on Q1.
+
+    def test_next_tab_rule_skips_answered_wraps_and_stays_when_complete(self):
+        import app as app_module
+
+        labels = [f"Q{number}" for number in range(1, len(REVIEW_QUESTIONS) + 1)]
+        state = {}
+
+        def answer(number):
+            state[f"w:{REVIEW_QUESTIONS[number - 1]['key']}"] = "Yes"
+            app_module.open_next_unanswered_tab("w", number - 1, labels)
+            return state.get("w:review_tab")
+
+        with patch.object(app_module.st, "session_state", state):
+            self.assertEqual(answer(1), "Q2")
+            self.assertEqual(answer(3), "Q4")  # Next after the answered tab, not the earliest gap.
+            for number in (4, 5, 6):
+                answer(number)
+            self.assertEqual(answer(7), "Q2")  # Wraps to the remaining unanswered question.
+            state["w:review_tab"] = "Q2"
+            self.assertEqual(answer(2), "Q2")  # All answered: no tab change.
+            state["w:review_tab"] = "Q5"
+            self.assertEqual(answer(5), "Q5")  # Editing a complete review does not move the view.
 
     def test_relabel_upload_hides_original_choices_and_resumes_own_progress(self):
         original = progress_row(self.dataset, 1, annotator="original")

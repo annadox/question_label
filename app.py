@@ -63,6 +63,19 @@ def recovery_downloads() -> None:
                                        mime="application/x-ndjson", on_click="ignore", key=f"recover:{key}")
 
 
+def open_next_unanswered_tab(widget_key: str, answered: int, tab_labels: list[str]) -> None:
+    """After an answer, select the first unanswered review tab after it, wrapping around.
+
+    Stays on the current tab when every question is answered, so editing an earlier answer does not move the view.
+    """
+    count = len(REVIEW_QUESTIONS)
+    for offset in range(1, count):
+        index = (answered + offset) % count
+        if st.session_state.get(f"{widget_key}:{REVIEW_QUESTIONS[index]['key']}") is None:
+            st.session_state[f"{widget_key}:review_tab"] = tab_labels[index]
+            return
+
+
 def advance_question(run: dict, *, target: int | None = None, action: str = "next") -> None:
     """Advance without dropping intervening questions when staying on a chart."""
     if run.get("relabeling") and action != "next":
@@ -317,12 +330,16 @@ def main() -> None:
             for item in REVIEW_QUESTIONS:
                 st.session_state[f"{widget_key}:{item['key']}"] = item.get("passing_choice", 5)
         choices = {}
-        review_tabs = st.tabs([f"Q{number}" for number in range(1, len(REVIEW_QUESTIONS) + 1)])
-        for tab, item in zip(review_tabs, REVIEW_QUESTIONS):
+        tab_labels = [f"Q{number}" for number in range(1, len(REVIEW_QUESTIONS) + 1)]
+        # Tracked tab state (on_change="rerun") lets the answer callback select the next tab.
+        # Every tab's content still runs, so all seven radios keep their values.
+        review_tabs = st.tabs(tab_labels, key=f"{widget_key}:review_tab", on_change="rerun")
+        for index, (tab, item) in enumerate(zip(review_tabs, REVIEW_QUESTIONS)):
             with tab:
                 choices[item["key"]] = st.radio(
                     item["label"], REVIEW_CHOICES if "passing_choice" in item else [1, 2, 3, 4, 5],
                     index=None, horizontal=True, key=f"{widget_key}:{item['key']}", help=item["help"],
+                    on_change=open_next_unanswered_tab, args=(widget_key, index, tab_labels),
                 )
         unanswered = [f"Q{number}" for number, choice in enumerate(choices.values(), start=1) if choice is None]
         st.caption(f"Answered {len(choices) - len(unanswered)} of {len(choices)}" +
